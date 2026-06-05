@@ -1,0 +1,11 @@
+# バックエンドAPI（FastAPI）専用の依存。
+# Render / Railway では Start command を
+#   uvicorn api_server:app --host 0.0.0.0 --port $PORT
+# とし、この requirements-api.txt を使う想定。
+# Streamlit版(app.py)の依存とは分離している（streamlit / Pillow は不要）。
+
+fastapi>=0.110.0
+uvicorn[standard]>=0.29.0
+requests>=2.32.0        # research.py / job_writer.py
+beautifulsoup4>=4.12.0  # research.py（HTML抽出）
+openai>=1.30.0          # job_writer.py（未導入時は requests フォールバック）
