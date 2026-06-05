@@ -1,0 +1,27 @@
+【ターミナル不要・3ステップだけ】
+
+■ ステップ1：リポジトリを作る（30秒）
+ブラウザで開いた GitHub の画面で：
+  ・Repository name が「kyujin-agent-morisy」になっていることを確認
+  ・「Add a README file」などはチェックを入れない
+  ・緑色の「Create repository」をクリック
+
+■ ステップ2：ファイルをアップロード（1分）
+リポジトリができたら：
+  ・「uploading an existing file」のリンクをクリック
+  ・Finder で「求人作成エージェントモリシー」フォルダを開く
+  ・ deploy-package.zip をダブルクリックして中身を出す
+  ・ app.py / prompts.py / requirements.txt / README.md / .streamlit フォルダを
+    まとめてブラウザの枠にドラッグ＆ドロップ
+  ・下の「Commit changes」をクリック
+
+■ ステップ3：Webアプリを公開（1分）
+  1. https://share.streamlit.io を開く
+  2. 「Continue with GitHub」でログイン
+  3. 「Create app」
+  4. Repository: kyujin-agent-morisy を選ぶ
+  5. Main file: app.py
+  6. 「Deploy」をクリック
+  → 数分後 https://xxxx.streamlit.app のURLが表示される（これが共有URL）
+
+完了したら「完了」と送ってください。

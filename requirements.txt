@@ -1,5 +1,12 @@
-streamlit>=1.36.0
-pydantic>=2.7.0
-python-dotenv>=1.0.1
-requests>=2.32.0
-Pillow>=10.4.0
+# 求人作成エージェント モリシー（Streamlit版）の実行依存
+# 実際に import しているものだけを記載しています。
+
+streamlit>=1.36.0      # app.py / ui.py（UI本体）
+requests>=2.32.0       # research.py / job_writer.py / thumbnail.py（HTTP取得・API呼び出し）
+beautifulsoup4>=4.12.0 # research.py（HTML本文抽出・リンク抽出）
+openai>=1.30.0         # job_writer.py（OpenAI SDK。未導入時は requests にフォールバック）
+Pillow>=10.4.0         # thumbnail.py（サムネイルβ版の画像合成）
+
+# 以下は現状コードから import されていないため削除しました（必要になれば復活）:
+#   pydantic       … 型定義は dataclass のみで未使用
+#   python-dotenv  … 環境変数は os.environ を直接参照しており未使用
