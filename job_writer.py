@@ -21,6 +21,34 @@ from research import format_pages_for_prompt
 DEFAULT_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini")
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 
+# 求人本文に出してはいけない確認待ち・推測表現。検出されたら再生成し、残れば ok:false にする。
+BANNED_PHRASES: List[str] = [
+    "記載なし",
+    "未記載",
+    "不明",
+    "要確認",
+    "確認中",
+    "詳細不明",
+    "推測されます",
+    "推測",
+    "一般的な",
+    "と思われます",
+    "情報がありません",
+    "情報はありません",
+    "明記されていません",
+    "記載がありません",
+]
+
+
+def _find_banned(markdown: str) -> List[str]:
+    """本文に含まれる禁止語を返す（職業紹介文言の行は対象外＝企業名等の正当な表現を誤検出しない）。"""
+    text = markdown or ""
+    found: List[str] = []
+    for w in BANNED_PHRASES:
+        if w in text and w not in found:
+            found.append(w)
+    return found
+
 
 # --------------------------------------------------------------------------- #
 # 低レベル: Chat Completions 呼び出し
@@ -308,20 +336,33 @@ WRITER_SYSTEM_PROMPT = """あなたはIndeed掲載に精通した日本語の求
 ■待遇・福利厚生
 ■その他
 
-# 本文ルール
+# 本文ルール（最重要）
+- あなたは「採用担当者が自社の求人として出している自然な文章」を書く。
 - スマホで読みやすく、1段落を長くしすぎない。箇条書きを適度に使う。
-- 事実と異なる誇張はしない。確証がない情報は本文に書かない。
-- 本文中に「不明」「要確認」「※」などの確認待ち表現を絶対に書かない。
+- 事実と異なる誇張はしない。確証がない情報は本文に一切書かない。
+- 次の語句は求人本文に絶対に書かない（禁止語）。これらは本文ではなく unknowns 相当として扱う:
+  「記載なし」「未記載」「不明」「要確認」「確認中」「詳細不明」「推測」「推測されます」
+  「一般的な」「と思われます」「情報がありません」「情報はありません」「明記されていません」「記載がありません」
+- 未確認の固定項目（給与/勤務形態/平均所定労働時間/勤務時間/社会保険/試用期間/休日/固定残業代 等）は、
+  見出し自体は残すが、「記載なし」「不明」「推測」等は書かず、断定もしない。
+  情報が無い場合は「詳細は面談時にご案内します」等の自然で当たり障りのない一文に留める
+  （ただし「一般的な〜」という語は使わない）。確認が必要な事実は本文に書かず割愛する。
 - 年齢・性別・国籍・属性を限定する表現は使わない。
   「20代歓迎」「女性歓迎」「主婦歓迎」などは禁止。
   指定があっても安全な表現へ言い換える（例:「20代活躍中」→「若手社員も活躍中」）。
 - 職種に応じて自然な訴求に変える:
-  - 看護師: 患者対応、専門性、日勤、予約制、ノルマなし など
+  - 看護師: 患者対応、専門性、日勤、予約制 など（事実がある場合のみ）
   - カスタマーサクセス: SaaS、既存顧客、活用支援、アップセル、業務改善 など
   - キャリアアドバイザー: 人材支援、面談、伴走、チーム連携 など
-  - ピットクルー: 未経験歓迎、手に職、資格取得、車、残業少なめ など
-- 情報が無い項目は、その見出しを省略せず、分かっている範囲で自然に記述する。
-  どうしても書けない場合は当たり障りのない一般的な案内に留め、未確定の断定はしない。
+  - ピットクルー: 未経験歓迎、手に職、資格取得、車 など
+
+# 根拠のない魅力表現の禁止
+- 次のような表現は、抽出JSON(salary / work_conditions / appeal_points / job / sources)に明確な根拠がある場合のみ記載する。
+  根拠がなければ本文に書かない（創作しない）:
+  「年収500万円以上も可能」「平均年収」「平均月収」「残業ほぼなし」「残業少なめ」「年間休日120日以上」
+  「ノルマなし」「高待遇」、診療科や事業範囲の列挙（例:「内科・外科・婦人科まで幅広く」）など。
+- 給与額・年収・残業量・休日数・取扱業務の範囲は、抽出JSONに値がある場合のみ、その値の範囲で書く。
+  数値や範囲を自分で創作・推定して書かない。
 
 # 企業名の扱い
 - article_company_name_policy が "hide" の場合、本文中（キャッチ〜各見出し）に企業名・法人名・サービス名を一切出さない。
@@ -360,6 +401,7 @@ def generate_job_posting(
     *,
     api_key: str,
     model: str = DEFAULT_MODEL,
+    extra_instruction: str = "",
 ) -> str:
     hide = bool(payload.get("hide_company_name_in_article"))
     policy = "hide（本文中は企業名を出さない）" if hide else "show（本文中に企業名を出してよい）"
@@ -370,6 +412,8 @@ def generate_job_posting(
         referral_name=referral_name,
         policy=policy,
     )
+    if extra_instruction:
+        user_prompt = f"{user_prompt}\n\n# 追加の厳守事項\n{extra_instruction}"
     system_prompt = WRITER_SYSTEM_PROMPT.replace("{referral_name}", referral_name)
 
     content = _chat(
@@ -397,8 +441,39 @@ def build_job_posting(
     extracted = extract_job_info(payload, research, api_key=api_key, model=model)
     markdown = generate_job_posting(extracted, payload, api_key=api_key, model=model)
 
-    unknowns = extracted.get("unknowns") or []
-    warnings = extracted.get("warnings") or []
+    unknowns = list(extracted.get("unknowns") or [])
+    warnings = list(extracted.get("warnings") or [])
+
+    # 生成後バリデーション: 禁止語が本文に残っていたら 1回だけ強い指示で再生成する。
+    banned = _find_banned(markdown)
+    regenerated = False
+    if banned:
+        retry_instruction = (
+            "前回の出力に、求人本文として使用禁止の語句が含まれていました: "
+            + "、".join(banned)
+            + "。\n"
+            "次を厳守して本文を作り直してください:\n"
+            "- 本文に「記載なし」「未記載」「不明」「要確認」「確認中」「詳細不明」「推測」"
+            "「推測されます」「一般的な」「と思われます」「情報がありません」「情報はありません」"
+            "「明記されていません」「記載がありません」を一切書かない。\n"
+            "- 未確認の項目は本文から削除し、断定しない。固定見出しは残してよいが、"
+            "値が無ければ「詳細は面談時にご案内します」等の自然な一文に置き換える。\n"
+            "- 数値・年収・残業量・休日数・取扱業務の範囲を創作・推定しない。\n"
+            "- 採用担当者が自社求人として出している自然な日本語にする。"
+        )
+        markdown = generate_job_posting(
+            extracted, payload, api_key=api_key, model=model,
+            extra_instruction=retry_instruction,
+        )
+        regenerated = True
+
+    banned_remaining = _find_banned(markdown)
+    if banned_remaining:
+        # 未確認情報として unknowns にも記録しておく（フロントの投稿対象外メモに出る）。
+        unknowns.append(
+            "求人本文に確認待ち表現が残ったため、本文を要確認: "
+            + "、".join(banned_remaining)
+        )
 
     # 参照URL: 取得ページ + 抽出結果の sources をマージ
     source_urls: List[str] = []
@@ -418,4 +493,6 @@ def build_job_posting(
         "unknowns": [str(x) for x in unknowns if str(x).strip()],
         "warnings": [str(x) for x in warnings if str(x).strip()],
         "source_urls": source_urls,
+        "banned_remaining": banned_remaining,
+        "regenerated": regenerated,
     }

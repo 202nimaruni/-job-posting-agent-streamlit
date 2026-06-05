@@ -286,8 +286,18 @@ def generate_job(req: GenerateJobRequest) -> Dict[str, Any]:
         ]
         return resp
 
+    # 生成後バリデーション: 再生成しても本文に禁止語が残った場合は ok:false とする。
+    banned_remaining = result.get("banned_remaining") or []
+    ok = True
+    if banned_remaining:
+        ok = False
+        errors = errors + [
+            "求人本文に確認待ち・推測表現が残ったため公開できません（再生成後も検出）: "
+            + "、".join(banned_remaining)
+        ]
+
     return {
-        "ok": True,
+        "ok": ok,
         "job_post_markdown": result.get("markdown", ""),
         "extracted_json": result.get("extracted", {}),
         "unknowns": result.get("unknowns", []),
